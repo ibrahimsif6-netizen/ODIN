@@ -1,37 +1,59 @@
+
 name: Build ODIN APK
 
 on:
   push:
+    branches:
+      - main
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
       - name: Install Android SDK
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Generate ODIN project
-        shell: bash
         run: |
-          set -euo pipefail
+          : "${ANDROID_HOME:?ANDROID_HOME is not set}"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
+          fi
+
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::sdkmanager not found"
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --licenses >/dev/null
+
+          "$SDKMANAGER" --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Generate ODIN Android Project
+        run: |
           mkdir -p app/src/main/java/com/odin/arena
+          mkdir -p app/src/main/res/values
           mkdir -p app/src/main/res/drawable
 
           cat > settings.gradle <<'EOF'
@@ -44,13 +66,14 @@ jobs:
           }
 
           dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
                   google()
                   mavenCentral()
               }
           }
 
-          rootProject.name = 'ODIN'
+          rootProject.name = "ODIN"
           include ':app'
           EOF
 
@@ -61,8 +84,9 @@ jobs:
           EOF
 
           cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
           android.useAndroidX=true
-          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          android.nonTransitiveRClass=true
           EOF
 
           cat > app/build.gradle <<'EOF'
@@ -77,9 +101,9 @@ jobs:
               defaultConfig {
                   applicationId 'com.odin.arena'
                   minSdk 24
-                  targetSdk 34
+                  targetSdk 35
                   versionCode 1
-                  versionName '0.1'
+                  versionName '1.0'
               }
 
               compileOptions {
@@ -96,11 +120,13 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+              <uses-permission android:name="android.permission.INTERNET" />
+
               <application
-                  android:allowBackup="false"
-                  android:icon="@drawable/ic_colosseum"
+                  android:allowBackup="true"
                   android:label="ODIN"
-                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:icon="@drawable/odin_icon"
+                  android:theme="@style/AppTheme"
                   android:usesCleartextTraffic="false">
 
                   <activity
@@ -113,40 +139,50 @@ jobs:
                       </intent-filter>
 
                   </activity>
+
               </application>
           </manifest>
           EOF
 
-          cat > app/src/main/res/drawable/ic_colosseum.xml <<'EOF'
+          cat > app/src/main/res/values/styles.xml <<'EOF'
+          <resources>
+              <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+                  <item name="android:fontFamily">sans</item>
+                  <item name="android:colorAccent">#10A37F</item>
+                  <item name="android:statusBarColor">#171717</item>
+                  <item name="android:navigationBarColor">#171717</item>
+                  <item name="android:windowLightStatusBar">false</item>
+                  <item name="android:windowActionModeOverlay">true</item>
+                  <item name="android:windowBackground">#171717</item>
+              </style>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/drawable/odin_icon.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="96dp"
-              android:height="96dp"
-              android:viewportWidth="64"
-              android:viewportHeight="64">
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
 
               <path
-                  android:fillColor="#212121"
-                  android:pathData="M2,2 L62,2 L62,62 L2,62 Z" />
-
-              <path
-                  android:fillColor="#B8986D"
-                  android:pathData="M7,24 Q32,11 57,24 L57,45 Q32,54 7,45 Z" />
-
-              <path
-                  android:fillColor="#E4C899"
-                  android:pathData="M10,20 Q32,12 54,20 L54,24 Q32,17 10,24 Z" />
-
-              <path
-                  android:fillColor="#866E50"
-                  android:pathData="M7,31 Q32,23 57,31 L57,34 Q32,27 7,34 Z" />
-
-              <path
-                  android:fillColor="#212121"
-                  android:pathData="M12,37 Q12,32 15,32 Q18,32 18,37 L18,41 L12,41 Z M22,34 Q22,29 25,29 Q28,29 28,34 L28,40 L22,40 Z M32,33 Q32,28 35,28 Q38,28 38,33 L38,40 L32,40 Z M43,36 Q43,31 46,31 Q49,31 49,36 L49,41 L43,41 Z M27,47 Q27,39 32,39 Q37,39 37,47 L37,51 L27,51 Z" />
+                  android:fillColor="#171717"
+                  android:pathData="M0,0h108v108h-108z" />
 
               <path
                   android:fillColor="#10A37F"
-                  android:pathData="M8,49 Q32,55 56,49 L56,52 Q32,58 8,52 Z" />
+                  android:pathData="M54,15
+                  C32,15 15,32 15,54
+                  C15,76 32,93 54,93
+                  C76,93 93,76 93,54
+                  C93,32 76,15 54,15
+                  Z
+                  M54,29
+                  C68,29 79,40 79,54
+                  C79,68 68,79 54,79
+                  C40,79 29,68 29,54
+                  C29,40 40,29 54,29 Z" />
+
           </vector>
           EOF
 
@@ -154,231 +190,160 @@ jobs:
           package com.odin.arena;
 
           import android.app.Activity;
-          import android.app.AlertDialog;
-          import android.content.ActivityNotFoundException;
-          import android.content.Intent;
-          import android.graphics.Color;
-          import android.graphics.Typeface;
-          import android.graphics.drawable.GradientDrawable;
-          import android.net.Uri;
           import android.os.Bundle;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.graphics.Color;
           import android.view.Gravity;
           import android.view.View;
-          import android.view.ViewGroup;
-          import android.widget.ImageView;
+          import android.widget.Button;
           import android.widget.LinearLayout;
-          import android.widget.ScrollView;
           import android.widget.TextView;
-          import android.widget.Toast;
 
           import androidx.browser.customtabs.CustomTabsIntent;
 
           public class MainActivity extends Activity {
-              private static final Uri ARENA = Uri.parse("https://arena.ai/");
-              private static final int BACKGROUND = Color.rgb(33, 33, 33);
-              private static final int SECONDARY = Color.rgb(23, 23, 23);
-              private static final int ACCENT = Color.rgb(16, 163, 127);
-              private static final int MUTED = Color.rgb(180, 180, 180);
+
+              private static final String ARENA_URL =
+                  "https://arena.ai/";
+
+              private final int BACKGROUND = Color.rgb(23, 23, 23);
+              private final int SURFACE = Color.rgb(47, 47, 47);
+              private final int ACCENT = Color.rgb(16, 163, 127);
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
 
-                  getWindow().setStatusBarColor(SECONDARY);
-                  getWindow().setNavigationBarColor(SECONDARY);
+                  getWindow().setStatusBarColor(BACKGROUND);
+                  getWindow().setNavigationBarColor(BACKGROUND);
 
-                  ScrollView scroll = new ScrollView(this);
-                  scroll.setFillViewport(true);
-                  scroll.setBackgroundColor(BACKGROUND);
+                  createInterface();
+              }
 
-                  LinearLayout content = new LinearLayout(this);
-                  content.setOrientation(LinearLayout.VERTICAL);
-                  content.setGravity(Gravity.CENTER);
-                  content.setPadding(dp(24), dp(24), dp(24), dp(24));
+              private void createInterface() {
 
-                  scroll.addView(content);
-                  setContentView(scroll);
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setGravity(Gravity.CENTER);
+                  root.setPadding(32, 32, 32, 32);
+                  root.setBackgroundColor(BACKGROUND);
 
-                  ImageView illustration = new ImageView(this);
-                  illustration.setImageResource(R.drawable.ic_colosseum);
-                  illustration.setContentDescription("Colosseum illustration");
-                  content.addView(
-                      illustration,
-                      new LinearLayout.LayoutParams(dp(80), dp(80))
+                  TextView logo = new TextView(this);
+                  logo.setText("ODIN");
+                  logo.setTextSize(38);
+                  logo.setTextColor(ACCENT);
+                  logo.setGravity(Gravity.CENTER);
+                  logo.setTypeface(null, 1);
+
+                  TextView subtitle = new TextView(this);
+                  subtitle.setText("Your AI Arena Gateway");
+                  subtitle.setTextSize(16);
+                  subtitle.setTextColor(Color.LTGRAY);
+                  subtitle.setGravity(Gravity.CENTER);
+
+                  TextView description = new TextView(this);
+                  description.setText(
+                      "Access the real AI Arena through its official website."
                   );
-
-                  TextView title = text("ODIN", 30, Color.WHITE);
-                  title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-                  title.setGravity(Gravity.CENTER);
-                  content.addView(title);
-
-                  TextView description = text(
-                  "Access the real Arena website.\n" +
-                      "Sign in there to use its chats and models.",
-                      15,
-                      MUTED
-                  );
+                  description.setTextSize(14);
+                  description.setTextColor(Color.GRAY);
                   description.setGravity(Gravity.CENTER);
-                  LinearLayout.LayoutParams descriptionParams =
+                  description.setPadding(12, 24, 12, 32);
+
+                  Button openButton = new Button(this);
+                  openButton.setText("OPEN AI ARENA");
+                  openButton.setTextColor(Color.WHITE);
+                  openButton.setBackgroundTintList(
+                      android.content.res.ColorStateList.valueOf(ACCENT)
+                  );
+
+                  openButton.setOnClickListener(v -> openArena());
+
+                  TextView footer = new TextView(this);
+                  footer.setText(
+                      "Independent third-party application\nNot affiliated with Arena"
+                  );
+                  footer.setTextColor(Color.GRAY);
+                  footer.setTextSize(11);
+                  footer.setGravity(Gravity.CENTER);
+                  footer.setPadding(0, 32, 0, 0);
+
+                  root.addView(logo);
+                  root.addView(subtitle);
+                  root.addView(description);
+
+                  LinearLayout.LayoutParams buttonParams =
                       new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          ViewGroup.LayoutParams.WRAP_CONTENT
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT
                       );
-                  descriptionParams.topMargin = dp(16);
-                  descriptionParams.bottomMargin = dp(20);
-                  content.addView(description, descriptionParams);
 
-                  addButton(
-                      content,
-                      "Continue to Arena",
-                      ACCENT,
-                      view -> openArena()
-                  );
+                  root.addView(openButton, buttonParams);
+                  root.addView(footer);
 
-                  addButton(
-                      content,
-                      "Open in browser",
-                      SECONDARY,
-                      view -> openBrowser()
-                  );
-
-                  LinearLayout colosseum = new LinearLayout(this);
-                  colosseum.setGravity(Gravity.CENTER);
-                  colosseum.setBackground(rounded(SECONDARY));
-                  colosseum.setContentDescription("Colosseum Mode");
-
-                  ImageView smallIcon = new ImageView(this);
-                  smallIcon.setImageResource(R.drawable.ic_colosseum);
-                  colosseum.addView(
-                      smallIcon,
-                      new LinearLayout.LayoutParams(dp(32), dp(32))
-                  );
-
-                  TextView colosseumLabel =
-                      text("Colosseum Mode", 15, Color.WHITE);
-                  colosseum.addView(colosseumLabel);
-
-                  colosseum.setOnClickListener(view ->
-                      new AlertDialog.Builder(this)
-                          .setTitle("Colosseum Mode")
-                          .setMessage(
-                              "Use Arena's official comparison option on " +
-                              "its website. ODIN cannot change Arena's " +
-                              "own interface or create a separate mode."
-                          )
-                          .setPositiveButton(
-                              "Open Arena",
-                              (dialog, which) -> openArena()
-                          )
-                          .setNegativeButton("Cancel", null)
-                          .show()
-                  );
-
-                  LinearLayout.LayoutParams colosseumParams =
-                      new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          dp(52)
-                      );
-                  colosseumParams.topMargin = dp(12);
-                  content.addView(colosseum, colosseumParams);
-
-                  TextView note = text(
-                      "ODIN is unofficial and is not affiliated with " +
-                      "Arena or OpenAI. Sign-in happens on Arena's website.",
-                      12,
-                      MUTED
-                  );
-                  note.setGravity(Gravity.CENTER);
-
-                  LinearLayout.LayoutParams noteParams =
-                      new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          ViewGroup.LayoutParams.WRAP_CONTENT
-                      );
-                  noteParams.topMargin = dp(22);
-                  content.addView(note, noteParams);
-              }
-
-              private TextView text(String value, int size, int color) {
-              TextView result = new TextView(this);
-                  result.setText(value);
-                  result.setTextSize(size);
-                  result.setTextColor(color);
-                  result.setLineSpacing(dp(3), 1f);
-                  return result;
-              }
-
-              private void addButton(
-                  LinearLayout parent,
-                  String label,
-                  int background,
-                  View.OnClickListener listener
-              ) {
-                  TextView button = text(label, 15, Color.WHITE);
-                  button.setGravity(Gravity.CENTER);
-                  button.setBackground(rounded(background));
-                  button.setOnClickListener(listener);
-
-                  LinearLayout.LayoutParams params =
-                      new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          dp(52)
-                      );
-                  params.topMargin = dp(12);
-                  parent.addView(button, params);
-              }
-
-              private GradientDrawable rounded(int color) {
-                  GradientDrawable result = new GradientDrawable();
-                  result.setColor(color);
-                  result.setCornerRadius(dp(14));
-                  return result;
-              }
-
-              private int dp(int value) {
-                  return Math.round(
-                      value * getResources().getDisplayMetrics().density
-                  );
+                  setContentView(root);
               }
 
               private void openArena() {
-                  try {
-                      new CustomTabsIntent.Builder()
-                          .setToolbarColor(SECONDARY)
-                          .setShowTitle(true)
-                          .build()
-                          .launchUrl(this, ARENA);
-                  } catch (ActivityNotFoundException error) {
-                      Toast.makeText(
-                          this,
-                          "No compatible browser found.",
-                          Toast.LENGTH_LONG
-                      ).show();
-                  }
-              }
 
-              private void openBrowser() {
                   try {
-                      Intent intent = new Intent(Intent.ACTION_VIEW, ARENA);
-                      intent.addCategory(Intent.CATEGORY_BROWSABLE);
-                      startActivity(intent);
-                  } catch (ActivityNotFoundException error) {
-                      Toast.makeText(
+                      CustomTabsIntent customTabs =
+                          new CustomTabsIntent.Builder()
+                              .setToolbarColor(SURFACE)
+                              .setShowTitle(true)
+                              .build();
+
+                      customTabs.launchUrl(
                           this,
-                          "Please install a browser.",
-                          Toast.LENGTH_LONG
-                      ).show();
+                          Uri.parse(ARENA_URL)
+                      );
+
+                  } catch (Exception e) {
+
+                      try {
+                          Intent browser = new Intent(
+                              Intent.ACTION_VIEW,
+                              Uri.parse(ARENA_URL)
+                          );
+
+                          startActivity(browser);
+
+                      } catch (Exception ignored) {
+                          android.widget.Toast.makeText(
+                              this,
+                              "Unable to open Arena",
+                              android.widget.Toast.LENGTH_LONG
+                          ).show();
+                      }
                   }
               }
           }
           EOF
 
-      - name: Build test APK
-        run: gradle :app:assembleDebug --no-daemon
+      - name: Check project files
+        run: |
+          test -f settings.gradle
+          test -f build.gradle
+          test -f gradle.properties
+          test -f app/build.gradle
+          test -f app/src/main/AndroidManifest.xml
+          test -f app/src/main/java/com/odin/arena/MainActivity.java
+          grep -q 'android.useAndroidX=true' gradle.properties
+          echo "Project files verified successfully"
 
-      - name: Upload APK
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build ODIN APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Upload ODIN APK
         uses: actions/upload-artifact@v4
         with:
-          name: ODIN-test-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ODIN-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 30

@@ -25,12 +25,45 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Configure Android SDK
+        shell: bash
+        run: |
+          set -e
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_HOME"
+
+          SDKMANAGER="$(command -v sdkmanager || true)"
+
+          if [ -z "$SDKMANAGER" ] && [ -d "$ANDROID_HOME/cmdline-tools" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
+          fi
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager was not found."
+            exit 1
+          fi
+
+          SDKMANAGER_DIR="$(dirname "$SDKMANAGER")"
+          echo "$SDKMANAGER_DIR" >> "$GITHUB_PATH"
+          export PATH="$SDKMANAGER_DIR:$PATH"
+
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
+
+          sdkmanager --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
 
       - name: Create Android project
         shell: bash
         run: |
+          set -e
+
           mkdir -p app/src/main/java/com/odin/ai
           mkdir -p app/src/main/res/values
 
@@ -42,6 +75,7 @@ jobs:
                   gradlePluginPortal()
               }
           }
+
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
@@ -49,6 +83,7 @@ jobs:
                   mavenCentral()
               }
           }
+
           rootProject.name = "ODIN"
           include(":app")
           EOF
@@ -86,15 +121,18 @@ jobs:
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET"/>
+
               <application
                   android:allowBackup="false"
                   android:label="ODIN"
-                  android:theme="@android:style/Theme.Material.NoActionBar"
+                  android:theme="@style/AppTheme"
                   android:usesCleartextTraffic="false">
+
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
                       android:windowSoftInputMode="adjustResize">
+
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN"/>
                           <category android:name="android.intent.category.LAUNCHER"/>
@@ -132,10 +170,10 @@ jobs:
           import java.net.*;
           import java.io.*;
           import java.nio.charset.StandardCharsets;
-          import java.util.*;
           import java.util.concurrent.*;
 
           public class MainActivity extends Activity {
+
               final String BG = "#101116";
               final String PANEL = "#1B1D26";
               final String PURPLE = "#8B7CFF";
@@ -147,29 +185,65 @@ jobs:
               CheckBox colosseum;
               TextView status;
               ScrollView scroll;
+
               SharedPreferences prefs;
-              ExecutorService executor = Executors.newFixedThreadPool(3);
-              Handler handler = new Handler(Looper.getMainLooper());
               JSONArray history = new JSONArray();
-              boolean busy = false;
+
+              ExecutorService executor = Executors.newFixedThreadPool(2);
+              Handler handler = new Handler(Looper.getMainLooper());
 
               String apiKey = "";
               String modelA = "meta-llama/llama-3.3-70b-instruct:free";
               String modelB = "deepseek/deepseek-chat:free";
 
-              @Override public void onCreate(Bundle b) {
-                  super.onCreate(b);
+              boolean busy = false;
+
+              @Override
+              public void onCreate(Bundle state) {
+                  super.onCreate(state);
+
                   getWindow().setStatusBarColor(Color.rgb(16,17,22));
                   getWindow().setNavigationBarColor(Color.rgb(16,17,22));
+
                   prefs = getSharedPreferences("odin", MODE_PRIVATE);
+
                   apiKey = prefs.getString("key", "");
                   modelA = prefs.getString("modelA", modelA);
                   modelB = prefs.getString("modelB", modelB);
+
+                  try {
+                      history = new JSONArray(
+                          prefs.getString("history", "[]")
+                      );
+                  } catch (Exception e) {
+                      history = new JSONArray();
+                  }
+
                   buildUI();
-                  addMessage("ODIN", "Welcome. Add your OpenRouter API key in Settings to begin.");
+
+                  if (history.length() == 0) {
+                      addMessage("ODIN",
+                          "Welcome to ODIN. Add your OpenRouter API key in Settings to begin.");
+                  } else {
+                      for (int i = 0; i < history.length(); i++) {
+                          JSONObject item = history.optJSONObject(i);
+                          if (item == null) continue;
+
+                          String role = item.optString("role", "");
+                          String content = item.optString("content", "");
+
+                          if ("user".equals(role)) {
+                              addMessage("YOU", content);
+                          } else if ("assistant".equals(role)) {
+                              addMessage("ODIN", content);
+                          }
+                      }
+                  }
               }
 
-              int c(String s) { return Color.parseColor(s); }
+              int c(String s) {
+                  return Color.parseColor(s);
+              }
 
               GradientDrawable shape(String color, int radius) {
                   GradientDrawable d = new GradientDrawable();
@@ -204,14 +278,22 @@ jobs:
 
                   LinearLayout top = new LinearLayout(this);
                   top.setGravity(Gravity.CENTER_VERTICAL);
+
                   TextView title = label("ODIN", 23, TEXT);
                   title.setTypeface(null, Typeface.BOLD);
-                  top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+
+                  top.addView(title,
+                      new LinearLayout.LayoutParams(0, -2, 1));
+
                   top.addView(button("New chat", () -> newChat()));
+
                   TextView settings = button("Settings", () -> settings());
-                  LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
+
+                  LinearLayout.LayoutParams sp =
+                      new LinearLayout.LayoutParams(-2, -2);
                   sp.leftMargin = 8;
                   top.addView(settings, sp);
+
                   root.addView(top);
 
                   status = label("OpenRouter • Ready", 12, MUTED);
@@ -220,19 +302,27 @@ jobs:
 
                   scroll = new ScrollView(this);
                   scroll.setFillViewport(true);
+
                   messages = new LinearLayout(this);
                   messages.setOrientation(LinearLayout.VERTICAL);
+
                   scroll.addView(messages);
-                  root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+                  root.addView(scroll,
+                      new LinearLayout.LayoutParams(-1, 0, 1));
 
                   colosseum = new CheckBox(this);
                   colosseum.setText("Colosseum Mode — compare two models");
                   colosseum.setTextColor(c(MUTED));
-                  colosseum.setButtonTintList(android.content.res.ColorStateList.valueOf(c(PURPLE)));
+                  colosseum.setButtonTintList(
+                      android.content.res.ColorStateList.valueOf(c(PURPLE))
+                  );
+
                   root.addView(colosseum);
 
                   LinearLayout bar = new LinearLayout(this);
                   bar.setGravity(Gravity.CENTER_VERTICAL);
+
                   input = new EditText(this);
                   input.setTextColor(c(TEXT));
                   input.setHintTextColor(c(MUTED));
@@ -241,11 +331,16 @@ jobs:
                   input.setPadding(15, 10, 15, 10);
                   input.setMinHeight(50);
                   input.setBackground(shape(PANEL, 22));
-                  bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+
+                  bar.addView(input,
+                      new LinearLayout.LayoutParams(0, -2, 1));
 
                   TextView send = button("Send", () -> send());
-                  LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+
+                  LinearLayout.LayoutParams bp =
+                      new LinearLayout.LayoutParams(-2, -2);
                   bp.leftMargin = 8;
+
                   bar.addView(send, bp);
                   root.addView(bar);
               }
@@ -260,8 +355,12 @@ jobs:
                   content.setPadding(14, 12, 14, 12);
                   content.setBackground(shape(PANEL, 16));
                   content.setTextIsSelectable(true);
+
                   messages.addView(content);
-                  scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+
+                  scroll.post(() ->
+                      scroll.fullScroll(View.FOCUS_DOWN)
+                  );
               }
 
               void addComparison(String a, String b) {
@@ -270,10 +369,18 @@ jobs:
 
                   LinearLayout choices = new LinearLayout(this);
                   choices.setPadding(0, 8, 0, 8);
-                  choices.addView(button("Use A in chat", () -> addToHistory(a)),
-                          new LinearLayout.LayoutParams(0, -2, 1));
-                  TextView chooseB = button("Use B in chat", () -> addToHistory(b));
-                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+
+                  choices.addView(
+                      button("Use A in chat", () -> addToHistory(a)),
+                      new LinearLayout.LayoutParams(0, -2, 1)
+                  );
+
+                  TextView chooseB =
+                      button("Use B in chat", () -> addToHistory(b));
+
+                  LinearLayout.LayoutParams p =
+                      new LinearLayout.LayoutParams(0, -2, 1);
+
                   p.leftMargin = 8;
                   choices.addView(chooseB, p);
                   messages.addView(choices);
@@ -284,24 +391,33 @@ jobs:
                       JSONObject item = new JSONObject();
                       item.put("role", "assistant");
                       item.put("content", answer);
+
                       history.put(item);
                       saveHistory();
-                      addMessage("ODIN", "Selected response added to conversation context.");
+
+                      addMessage("ODIN",
+                          "Selected response added to conversation context.");
                   } catch (Exception ignored) {}
               }
 
               void send() {
                   if (busy) return;
+
                   String prompt = input.getText().toString().trim();
                   if (prompt.isEmpty()) return;
+
                   if (apiKey.isEmpty()) {
-                      addMessage("ODIN", "Open Settings and enter your OpenRouter API key first.");
+                      addMessage("ODIN",
+                          "Open Settings and enter your OpenRouter API key first.");
                       return;
                   }
 
                   input.setText("");
-                  ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
-                          .hideSoftInputFromWindow(input.getWindowToken(), 0);
+
+                  ((InputMethodManager)
+                      getSystemService(INPUT_METHOD_SERVICE))
+                      .hideSoftInputFromWindow(input.getWindowToken(), 0);
+
                   addMessage("YOU", prompt);
 
                   try {
@@ -314,6 +430,7 @@ jobs:
 
                   busy = true;
                   status.setText("Generating response...");
+
                   boolean compare = colosseum.isChecked();
 
                   executor.execute(() -> {
@@ -323,10 +440,15 @@ jobs:
                       handler.post(() -> {
                           busy = false;
                           status.setText("OpenRouter • Ready");
+
                           if (compare) {
-                              addComparison(a, b == null ? "No response." : b);
+                              addComparison(
+                                  a,
+                                  b == null ? "No response." : b
+                              );
                           } else {
                               addMessage("ODIN • " + modelA, a);
+
                               try {
                                   JSONObject item = new JSONObject();
                                   item.put("role", "assistant");
@@ -341,53 +463,97 @@ jobs:
 
               String request(String model) {
                   HttpURLConnection conn = null;
+
                   try {
-                      URL url = new URL("https://openrouter.ai/api/v1/chat/completions");
+                      URL url = new URL(
+                          "https://openrouter.ai/api/v1/chat/completions"
+                      );
+
                       conn = (HttpURLConnection) url.openConnection();
                       conn.setRequestMethod("POST");
                       conn.setConnectTimeout(30000);
                       conn.setReadTimeout(60000);
                       conn.setDoOutput(true);
-                      conn.setRequestProperty("Authorization", "Bearer " + apiKey);
-                      conn.setRequestProperty("Content-Type", "application/json");
-                      conn.setRequestProperty("HTTP-Referer", "https://github.com/");
+
+                      conn.setRequestProperty(
+                          "Authorization", "Bearer " + apiKey
+                      );
+
+                      conn.setRequestProperty(
+                          "Content-Type", "application/json"
+                      );
+
+                      conn.setRequestProperty(
+                          "HTTP-Referer", "https://github.com/"
+                      );
+
                       conn.setRequestProperty("X-Title", "ODIN");
 
                       JSONObject payload = new JSONObject();
                       payload.put("model", model);
+
                       JSONArray msgs = new JSONArray();
+
                       JSONObject system = new JSONObject();
                       system.put("role", "system");
-                      system.put("content", "You are ODIN, a helpful AI assistant. Answer clearly and accurately.");
+                      system.put("content",
+                          "You are ODIN, a helpful AI assistant. Answer clearly and accurately."
+                      );
+
                       msgs.put(system);
-                      for (int i = 0; i < history.length(); i++) msgs.put(history.getJSONObject(i));
+
+                      for (int i = 0; i < history.length(); i++) {
+                          msgs.put(history.getJSONObject(i));
+                      }
+
                       payload.put("messages", msgs);
 
                       try (OutputStream os = conn.getOutputStream()) {
-                          os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+                          os.write(
+                              payload.toString().getBytes(StandardCharsets.UTF_8)
+                          );
                       }
 
                       int code = conn.getResponseCode();
-                      InputStream stream = code >= 200 && code < 300
-                              ? conn.getInputStream() : conn.getErrorStream();
-                      if (stream == null) return "HTTP error " + code;
 
-                      ByteArrayOutputStream out = new ByteArrayOutputStream();
+                      InputStream stream =
+                          code >= 200 && code < 300
+                              ? conn.getInputStream()
+                              : conn.getErrorStream();
+
+                      if (stream == null) {
+                          return "HTTP error " + code;
+                      }
+
+                      ByteArrayOutputStream out =
+                          new ByteArrayOutputStream();
+
                       byte[] buffer = new byte[4096];
                       int n;
-                      while ((n = stream.read(buffer)) != -1) out.write(buffer, 0, n);
-                      String raw = out.toString("UTF-8");
 
+                      while ((n = stream.read(buffer)) != -1) {
+                          out.write(buffer, 0, n);
+                      }
+
+                      stream.close();
+
+                      String raw = out.toString("UTF-8");
                       JSONObject result = new JSONObject(raw);
+
                       if (code < 200 || code >= 300) {
                           return "OpenRouter error (" + code + "): " +
-                                  result.optString("error", raw);
+                              result.optString("error", raw);
                       }
-                      return result.getJSONArray("choices")
-                              .getJSONObject(0).getJSONObject("message")
-                              .optString("content", "Empty response.");
+
+                      return result
+                          .getJSONArray("choices")
+                          .getJSONObject(0)
+                          .getJSONObject("message")
+                          .optString("content", "Empty response.");
+
                   } catch (Exception e) {
                       return "Connection error: " + e.getMessage();
+
                   } finally {
                       if (conn != null) conn.disconnect();
                   }
@@ -401,32 +567,48 @@ jobs:
                   EditText key = field("OpenRouter API key");
                   key.setText(apiKey);
                   key.setInputType(129);
+
                   EditText a = field("Model A ID");
                   a.setText(modelA);
+
                   EditText b = field("Model B ID");
                   b.setText(modelB);
+
                   layout.addView(label("API key", 13, MUTED));
                   layout.addView(key);
+
                   layout.addView(label("Model A", 13, MUTED));
                   layout.addView(a);
+
                   layout.addView(label("Model B", 13, MUTED));
                   layout.addView(b);
 
                   new AlertDialog.Builder(this)
-                          .setTitle("ODIN Settings")
-                          .setView(layout)
-                          .setNegativeButton("Cancel", null)
-                          .setPositiveButton("Save", (d, w) -> {
-                              apiKey = key.getText().toString().trim();
-                              modelA = a.getText().toString().trim();
-                              modelB = b.getText().toString().trim();
-                              if (modelA.isEmpty()) modelA = "meta-llama/llama-3.3-70b-instruct:free";
-                              if (modelB.isEmpty()) modelB = "deepseek/deepseek-chat:free";
-                              prefs.edit().putString("key", apiKey)
-                                      .putString("modelA", modelA)
-                                      .putString("modelB", modelB).apply();
-                              status.setText("Settings saved");
-                          }).show();
+                      .setTitle("ODIN Settings")
+                      .setView(layout)
+                      .setNegativeButton("Cancel", null)
+                      .setPositiveButton("Save", (d, w) -> {
+                          apiKey = key.getText().toString().trim();
+                          modelA = a.getText().toString().trim();
+                          modelB = b.getText().toString().trim();
+
+                          if (modelA.isEmpty()) {
+                              modelA = "meta-llama/llama-3.3-70b-instruct:free";
+                          }
+
+                          if (modelB.isEmpty()) {
+                              modelB = "deepseek/deepseek-chat:free";
+                          }
+
+                          prefs.edit()
+                              .putString("key", apiKey)
+                              .putString("modelA", modelA)
+                              .putString("modelB", modelB)
+                              .apply();
+
+                          status.setText("Settings saved");
+                      })
+                      .show();
               }
 
               EditText field(String hint) {
@@ -446,20 +628,21 @@ jobs:
               }
 
               void saveHistory() {
-                  prefs.edit().putString("history", history.toString()).apply();
+                  prefs.edit()
+                      .putString("history", history.toString())
+                      .apply();
               }
 
-              @Override protected void onDestroy() {
+              @Override
+              protected void onDestroy() {
                   super.onDestroy();
                   executor.shutdownNow();
               }
           }
           EOF
 
-      - name: Build APK
-        run: |
-          gradle --version
-          gradle assembleDebug --no-daemon
+      - name: Build ODIN APK
+        run: gradle assembleDebug --no-daemon
 
       - name: Upload ODIN APK
         uses: actions/upload-artifact@v4

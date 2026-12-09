@@ -1,18 +1,14 @@
 
-name: Build ODIN APK
+name: Build ODIN OpenRouter APK
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
-  workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -20,7 +16,7 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -29,32 +25,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Create Android project
+        shell: bash
         run: |
-          : "${ANDROID_HOME:?ANDROID_HOME is not set}"
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)"
-          fi
-
-          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "::error::sdkmanager not found"
-            exit 1
-          fi
-
-          yes | "$SDKMANAGER" --licenses >/dev/null
-
-          "$SDKMANAGER" --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
-
-      - name: Generate ODIN Android Project
-        run: |
-          mkdir -p app/src/main/java/com/odin/arena
+          mkdir -p app/src/main/java/com/odin/ai
           mkdir -p app/src/main/res/values
-          mkdir -p app/src/main/res/drawable
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -64,7 +42,6 @@ jobs:
                   gradlePluginPortal()
               }
           }
-
           dependencyResolutionManagement {
               repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
               repositories {
@@ -72,9 +49,8 @@ jobs:
                   mavenCentral()
               }
           }
-
           rootProject.name = "ODIN"
-          include ':app'
+          include(":app")
           EOF
 
           cat > build.gradle <<'EOF'
@@ -86,7 +62,6 @@ jobs:
           cat > gradle.properties <<'EOF'
           org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
           android.useAndroidX=true
-          android.nonTransitiveRClass=true
           EOF
 
           cat > app/build.gradle <<'EOF'
@@ -95,255 +70,400 @@ jobs:
           }
 
           android {
-              namespace 'com.odin.arena'
+              namespace 'com.odin.ai'
               compileSdk 35
 
               defaultConfig {
-                  applicationId 'com.odin.arena'
+                  applicationId 'com.odin.ai'
                   minSdk 24
                   targetSdk 35
                   versionCode 1
                   versionName '1.0'
               }
-
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
-          }
-
-          dependencies {
-              implementation 'androidx.browser:browser:1.8.0'
           }
           EOF
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <uses-permission android:name="android.permission.INTERNET" />
-
+              <uses-permission android:name="android.permission.INTERNET"/>
               <application
-                  android:allowBackup="true"
+                  android:allowBackup="false"
                   android:label="ODIN"
-                  android:icon="@drawable/odin_icon"
-                  android:theme="@style/AppTheme"
+                  android:theme="@android:style/Theme.Material.NoActionBar"
                   android:usesCleartextTraffic="false">
-
                   <activity
                       android:name=".MainActivity"
-                      android:exported="true">
-
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
-
                   </activity>
-
               </application>
           </manifest>
           EOF
 
           cat > app/src/main/res/values/styles.xml <<'EOF'
           <resources>
-              <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+              <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
                   <item name="android:fontFamily">sans</item>
-                  <item name="android:colorAccent">#10A37F</item>
-                  <item name="android:statusBarColor">#171717</item>
-                  <item name="android:navigationBarColor">#171717</item>
+                  <item name="android:colorAccent">#8B7CFF</item>
+                  <item name="android:navigationBarColor">#101116</item>
+                  <item name="android:statusBarColor">#101116</item>
                   <item name="android:windowLightStatusBar">false</item>
-                  <item name="android:windowActionModeOverlay">true</item>
-                  <item name="android:windowBackground">#171717</item>
               </style>
           </resources>
           EOF
 
-          cat > app/src/main/res/drawable/odin_icon.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="108dp"
-              android:height="108dp"
-              android:viewportWidth="108"
-              android:viewportHeight="108">
+          cat > app/src/main/java/com/odin/ai/MainActivity.java <<'EOF'
+          package com.odin.ai;
 
-              <path
-                  android:fillColor="#171717"
-                  android:pathData="M0,0h108v108h-108z" />
-
-              <path
-                  android:fillColor="#10A37F"
-                  android:pathData="M54,15
-                  C32,15 15,32 15,54
-                  C15,76 32,93 54,93
-                  C76,93 93,76 93,54
-                  C93,32 76,15 54,15
-                  Z
-                  M54,29
-                  C68,29 79,40 79,54
-                  C79,68 68,79 54,79
-                  C40,79 29,68 29,54
-                  C29,40 40,29 54,29 Z" />
-
-          </vector>
-          EOF
-
-          cat > app/src/main/java/com/odin/arena/MainActivity.java <<'EOF'
-          package com.odin.arena;
-
-          import android.app.Activity;
-          import android.os.Bundle;
-          import android.content.Intent;
-          import android.net.Uri;
+          import android.app.*;
+          import android.os.*;
           import android.graphics.Color;
-          import android.view.Gravity;
-          import android.view.View;
-          import android.widget.Button;
-          import android.widget.LinearLayout;
-          import android.widget.TextView;
-
-          import androidx.browser.customtabs.CustomTabsIntent;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.view.*;
+          import android.view.inputmethod.InputMethodManager;
+          import android.content.*;
+          import android.widget.*;
+          import org.json.*;
+          import java.net.*;
+          import java.io.*;
+          import java.nio.charset.StandardCharsets;
+          import java.util.*;
+          import java.util.concurrent.*;
 
           public class MainActivity extends Activity {
+              final String BG = "#101116";
+              final String PANEL = "#1B1D26";
+              final String PURPLE = "#8B7CFF";
+              final String TEXT = "#F2F2F7";
+              final String MUTED = "#A4A5B2";
 
-              private static final String ARENA_URL =
-                  "https://arena.ai/";
+              LinearLayout root, messages;
+              EditText input;
+              CheckBox colosseum;
+              TextView status;
+              ScrollView scroll;
+              SharedPreferences prefs;
+              ExecutorService executor = Executors.newFixedThreadPool(3);
+              Handler handler = new Handler(Looper.getMainLooper());
+              JSONArray history = new JSONArray();
+              boolean busy = false;
 
-              private final int BACKGROUND = Color.rgb(23, 23, 23);
-              private final int SURFACE = Color.rgb(47, 47, 47);
-              private final int ACCENT = Color.rgb(16, 163, 127);
+              String apiKey = "";
+              String modelA = "meta-llama/llama-3.3-70b-instruct:free";
+              String modelB = "deepseek/deepseek-chat:free";
 
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-
-                  getWindow().setStatusBarColor(BACKGROUND);
-                  getWindow().setNavigationBarColor(BACKGROUND);
-
-                  createInterface();
+              @Override public void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  getWindow().setStatusBarColor(Color.rgb(16,17,22));
+                  getWindow().setNavigationBarColor(Color.rgb(16,17,22));
+                  prefs = getSharedPreferences("odin", MODE_PRIVATE);
+                  apiKey = prefs.getString("key", "");
+                  modelA = prefs.getString("modelA", modelA);
+                  modelB = prefs.getString("modelB", modelB);
+                  buildUI();
+                  addMessage("ODIN", "Welcome. Add your OpenRouter API key in Settings to begin.");
               }
 
-              private void createInterface() {
+              int c(String s) { return Color.parseColor(s); }
 
-                  LinearLayout root = new LinearLayout(this);
+              GradientDrawable shape(String color, int radius) {
+                  GradientDrawable d = new GradientDrawable();
+                  d.setColor(c(color));
+                  d.setCornerRadius(radius);
+                  return d;
+              }
+
+              TextView label(String value, int size, String color) {
+                  TextView t = new TextView(this);
+                  t.setText(value);
+                  t.setTextSize(size);
+                  t.setTextColor(c(color));
+                  return t;
+              }
+
+              TextView button(String value, Runnable action) {
+                  TextView t = label(value, 14, TEXT);
+                  t.setGravity(Gravity.CENTER);
+                  t.setPadding(15, 11, 15, 11);
+                  t.setBackground(shape(PANEL, 22));
+                  t.setOnClickListener(v -> action.run());
+                  return t;
+              }
+
+              void buildUI() {
+                  root = new LinearLayout(this);
                   root.setOrientation(LinearLayout.VERTICAL);
-                  root.setGravity(Gravity.CENTER);
-                  root.setPadding(32, 32, 32, 32);
-                  root.setBackgroundColor(BACKGROUND);
-
-                  TextView logo = new TextView(this);
-                  logo.setText("ODIN");
-                  logo.setTextSize(38);
-                  logo.setTextColor(ACCENT);
-                  logo.setGravity(Gravity.CENTER);
-                  logo.setTypeface(null, 1);
-
-                  TextView subtitle = new TextView(this);
-                  subtitle.setText("Your AI Arena Gateway");
-                  subtitle.setTextSize(16);
-                  subtitle.setTextColor(Color.LTGRAY);
-                  subtitle.setGravity(Gravity.CENTER);
-
-                  TextView description = new TextView(this);
-                  description.setText(
-                      "Access the real AI Arena through its official website."
-                  );
-                  description.setTextSize(14);
-                  description.setTextColor(Color.GRAY);
-                  description.setGravity(Gravity.CENTER);
-                  description.setPadding(12, 24, 12, 32);
-
-                  Button openButton = new Button(this);
-                  openButton.setText("OPEN AI ARENA");
-                  openButton.setTextColor(Color.WHITE);
-                  openButton.setBackgroundTintList(
-                      android.content.res.ColorStateList.valueOf(ACCENT)
-                  );
-
-                  openButton.setOnClickListener(v -> openArena());
-
-                  TextView footer = new TextView(this);
-                  footer.setText(
-                      "Independent third-party application\nNot affiliated with Arena"
-                  );
-                  footer.setTextColor(Color.GRAY);
-                  footer.setTextSize(11);
-                  footer.setGravity(Gravity.CENTER);
-                  footer.setPadding(0, 32, 0, 0);
-
-                  root.addView(logo);
-                  root.addView(subtitle);
-                  root.addView(description);
-
-                  LinearLayout.LayoutParams buttonParams =
-                      new LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT,
-                          LinearLayout.LayoutParams.WRAP_CONTENT
-                      );
-
-                  root.addView(openButton, buttonParams);
-                  root.addView(footer);
-
+                  root.setBackgroundColor(c(BG));
+                  root.setPadding(16, 12, 16, 10);
                   setContentView(root);
+
+                  LinearLayout top = new LinearLayout(this);
+                  top.setGravity(Gravity.CENTER_VERTICAL);
+                  TextView title = label("ODIN", 23, TEXT);
+                  title.setTypeface(null, Typeface.BOLD);
+                  top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+                  top.addView(button("New chat", () -> newChat()));
+                  TextView settings = button("Settings", () -> settings());
+                  LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-2, -2);
+                  sp.leftMargin = 8;
+                  top.addView(settings, sp);
+                  root.addView(top);
+
+                  status = label("OpenRouter • Ready", 12, MUTED);
+                  status.setPadding(2, 12, 2, 10);
+                  root.addView(status);
+
+                  scroll = new ScrollView(this);
+                  scroll.setFillViewport(true);
+                  messages = new LinearLayout(this);
+                  messages.setOrientation(LinearLayout.VERTICAL);
+                  scroll.addView(messages);
+                  root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+                  colosseum = new CheckBox(this);
+                  colosseum.setText("Colosseum Mode — compare two models");
+                  colosseum.setTextColor(c(MUTED));
+                  colosseum.setButtonTintList(android.content.res.ColorStateList.valueOf(c(PURPLE)));
+                  root.addView(colosseum);
+
+                  LinearLayout bar = new LinearLayout(this);
+                  bar.setGravity(Gravity.CENTER_VERTICAL);
+                  input = new EditText(this);
+                  input.setTextColor(c(TEXT));
+                  input.setHintTextColor(c(MUTED));
+                  input.setHint("Message ODIN...");
+                  input.setTextSize(15);
+                  input.setPadding(15, 10, 15, 10);
+                  input.setMinHeight(50);
+                  input.setBackground(shape(PANEL, 22));
+                  bar.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+
+                  TextView send = button("Send", () -> send());
+                  LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-2, -2);
+                  bp.leftMargin = 8;
+                  bar.addView(send, bp);
+                  root.addView(bar);
               }
 
-              private void openArena() {
+              void addMessage(String who, String body) {
+                  TextView name = label(who, 12, PURPLE);
+                  name.setTypeface(null, Typeface.BOLD);
+                  name.setPadding(2, 13, 2, 4);
+                  messages.addView(name);
+
+                  TextView content = label(body, 15, TEXT);
+                  content.setPadding(14, 12, 14, 12);
+                  content.setBackground(shape(PANEL, 16));
+                  content.setTextIsSelectable(true);
+                  messages.addView(content);
+                  scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+              }
+
+              void addComparison(String a, String b) {
+                  addMessage("MODEL A • " + modelA, a);
+                  addMessage("MODEL B • " + modelB, b);
+
+                  LinearLayout choices = new LinearLayout(this);
+                  choices.setPadding(0, 8, 0, 8);
+                  choices.addView(button("Use A in chat", () -> addToHistory(a)),
+                          new LinearLayout.LayoutParams(0, -2, 1));
+                  TextView chooseB = button("Use B in chat", () -> addToHistory(b));
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+                  p.leftMargin = 8;
+                  choices.addView(chooseB, p);
+                  messages.addView(choices);
+              }
+
+              void addToHistory(String answer) {
+                  try {
+                      JSONObject item = new JSONObject();
+                      item.put("role", "assistant");
+                      item.put("content", answer);
+                      history.put(item);
+                      saveHistory();
+                      addMessage("ODIN", "Selected response added to conversation context.");
+                  } catch (Exception ignored) {}
+              }
+
+              void send() {
+                  if (busy) return;
+                  String prompt = input.getText().toString().trim();
+                  if (prompt.isEmpty()) return;
+                  if (apiKey.isEmpty()) {
+                      addMessage("ODIN", "Open Settings and enter your OpenRouter API key first.");
+                      return;
+                  }
+
+                  input.setText("");
+                  ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
+                          .hideSoftInputFromWindow(input.getWindowToken(), 0);
+                  addMessage("YOU", prompt);
 
                   try {
-                      CustomTabsIntent customTabs =
-                          new CustomTabsIntent.Builder()
-                              .setToolbarColor(SURFACE)
-                              .setShowTitle(true)
-                              .build();
+                      JSONObject user = new JSONObject();
+                      user.put("role", "user");
+                      user.put("content", prompt);
+                      history.put(user);
+                      saveHistory();
+                  } catch (Exception ignored) {}
 
-                      customTabs.launchUrl(
-                          this,
-                          Uri.parse(ARENA_URL)
-                      );
+                  busy = true;
+                  status.setText("Generating response...");
+                  boolean compare = colosseum.isChecked();
 
-                  } catch (Exception e) {
+                  executor.execute(() -> {
+                      String a = request(modelA);
+                      String b = compare ? request(modelB) : null;
 
-                      try {
-                          Intent browser = new Intent(
-                              Intent.ACTION_VIEW,
-                              Uri.parse(ARENA_URL)
-                          );
+                      handler.post(() -> {
+                          busy = false;
+                          status.setText("OpenRouter • Ready");
+                          if (compare) {
+                              addComparison(a, b == null ? "No response." : b);
+                          } else {
+                              addMessage("ODIN • " + modelA, a);
+                              try {
+                                  JSONObject item = new JSONObject();
+                                  item.put("role", "assistant");
+                                  item.put("content", a);
+                                  history.put(item);
+                                  saveHistory();
+                              } catch (Exception ignored) {}
+                          }
+                      });
+                  });
+              }
 
-                          startActivity(browser);
+              String request(String model) {
+                  HttpURLConnection conn = null;
+                  try {
+                      URL url = new URL("https://openrouter.ai/api/v1/chat/completions");
+                      conn = (HttpURLConnection) url.openConnection();
+                      conn.setRequestMethod("POST");
+                      conn.setConnectTimeout(30000);
+                      conn.setReadTimeout(60000);
+                      conn.setDoOutput(true);
+                      conn.setRequestProperty("Authorization", "Bearer " + apiKey);
+                      conn.setRequestProperty("Content-Type", "application/json");
+                      conn.setRequestProperty("HTTP-Referer", "https://github.com/");
+                      conn.setRequestProperty("X-Title", "ODIN");
 
-                      } catch (Exception ignored) {
-                          android.widget.Toast.makeText(
-                              this,
-                              "Unable to open Arena",
-                              android.widget.Toast.LENGTH_LONG
-                          ).show();
+                      JSONObject payload = new JSONObject();
+                      payload.put("model", model);
+                      JSONArray msgs = new JSONArray();
+                      JSONObject system = new JSONObject();
+                      system.put("role", "system");
+                      system.put("content", "You are ODIN, a helpful AI assistant. Answer clearly and accurately.");
+                      msgs.put(system);
+                      for (int i = 0; i < history.length(); i++) msgs.put(history.getJSONObject(i));
+                      payload.put("messages", msgs);
+
+                      try (OutputStream os = conn.getOutputStream()) {
+                          os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
                       }
+
+                      int code = conn.getResponseCode();
+                      InputStream stream = code >= 200 && code < 300
+                              ? conn.getInputStream() : conn.getErrorStream();
+                      if (stream == null) return "HTTP error " + code;
+
+                      ByteArrayOutputStream out = new ByteArrayOutputStream();
+                      byte[] buffer = new byte[4096];
+                      int n;
+                      while ((n = stream.read(buffer)) != -1) out.write(buffer, 0, n);
+                      String raw = out.toString("UTF-8");
+
+                      JSONObject result = new JSONObject(raw);
+                      if (code < 200 || code >= 300) {
+                          return "OpenRouter error (" + code + "): " +
+                                  result.optString("error", raw);
+                      }
+                      return result.getJSONArray("choices")
+                              .getJSONObject(0).getJSONObject("message")
+                              .optString("content", "Empty response.");
+                  } catch (Exception e) {
+                      return "Connection error: " + e.getMessage();
+                  } finally {
+                      if (conn != null) conn.disconnect();
                   }
+              }
+
+              void settings() {
+                  LinearLayout layout = new LinearLayout(this);
+                  layout.setPadding(20, 8, 20, 8);
+                  layout.setOrientation(LinearLayout.VERTICAL);
+
+                  EditText key = field("OpenRouter API key");
+                  key.setText(apiKey);
+                  key.setInputType(129);
+                  EditText a = field("Model A ID");
+                  a.setText(modelA);
+                  EditText b = field("Model B ID");
+                  b.setText(modelB);
+                  layout.addView(label("API key", 13, MUTED));
+                  layout.addView(key);
+                  layout.addView(label("Model A", 13, MUTED));
+                  layout.addView(a);
+                  layout.addView(label("Model B", 13, MUTED));
+                  layout.addView(b);
+
+                  new AlertDialog.Builder(this)
+                          .setTitle("ODIN Settings")
+                          .setView(layout)
+                          .setNegativeButton("Cancel", null)
+                          .setPositiveButton("Save", (d, w) -> {
+                              apiKey = key.getText().toString().trim();
+                              modelA = a.getText().toString().trim();
+                              modelB = b.getText().toString().trim();
+                              if (modelA.isEmpty()) modelA = "meta-llama/llama-3.3-70b-instruct:free";
+                              if (modelB.isEmpty()) modelB = "deepseek/deepseek-chat:free";
+                              prefs.edit().putString("key", apiKey)
+                                      .putString("modelA", modelA)
+                                      .putString("modelB", modelB).apply();
+                              status.setText("Settings saved");
+                          }).show();
+              }
+
+              EditText field(String hint) {
+                  EditText e = new EditText(this);
+                  e.setSingleLine(true);
+                  e.setTextColor(c(TEXT));
+                  e.setHintTextColor(c(MUTED));
+                  e.setHint(hint);
+                  return e;
+              }
+
+              void newChat() {
+                  history = new JSONArray();
+                  messages.removeAllViews();
+                  saveHistory();
+                  addMessage("ODIN", "New conversation started.");
+              }
+
+              void saveHistory() {
+                  prefs.edit().putString("history", history.toString()).apply();
+              }
+
+              @Override protected void onDestroy() {
+                  super.onDestroy();
+                  executor.shutdownNow();
               }
           }
           EOF
 
-      - name: Check project files
+      - name: Build APK
         run: |
-          test -f settings.gradle
-          test -f build.gradle
-          test -f gradle.properties
-          test -f app/build.gradle
-          test -f app/src/main/AndroidManifest.xml
-          test -f app/src/main/java/com/odin/arena/MainActivity.java
-          grep -q 'android.useAndroidX=true' gradle.properties
-          echo "Project files verified successfully"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Build ODIN APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+          gradle --version
+          gradle assembleDebug --no-daemon
 
       - name: Upload ODIN APK
         uses: actions/upload-artifact@v4
         with:
-          name: ODIN-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: ODIN-OpenRouter-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 30
